@@ -1,0 +1,9 @@
+.minicode/config.yaml
+build/
+.gradle/
+.gradle-bootstrap/
+gradle-*-bin.zip
+.idea/
+*.iml
+out/
+codex.md

@@ -1,0 +1,19 @@
+providers:
+  - name: Claude
+    protocol: anthropic
+    api_key: replace-with-anthropic-test-key
+    model: replace-with-supported-claude-model
+    thinking: true
+
+  # - name: OpenAI
+  #   protocol: openai
+  #   api_key: replace-with-openai-test-key
+  #   model: replace-with-supported-openai-model
+  #   thinking: false
+
+  # - name: Compatible endpoint
+  #   protocol: openai-compat
+  #   base_url: https://example.invalid/v1
+  #   api_key: replace-with-compatible-test-key
+  #   model: replace-with-compatible-model
+  #   thinking: false
