@@ -30,7 +30,7 @@ class ConfigLoaderTest {
                     model: gpt-test
                   - name: Compatible
                     protocol: openai-compat
-                    base_url: https://example.com/v1
+                    base_url: https://api.deepseek.com
                     api_key: compat-secret
                     model: compat-test
                 """.formatted(SECRET));
@@ -40,10 +40,46 @@ class ConfigLoaderTest {
         assertEquals(3, config.providers().size());
         assertEquals(ProviderProtocol.ANTHROPIC, config.providers().getFirst().protocol());
         assertTrue(config.providers().getFirst().thinking());
-        assertEquals("https://example.com/v1", config.providers().getLast().baseUrl().toString());
+        assertEquals("https://api.deepseek.com", config.providers().getLast().baseUrl().toString());
         assertThrows(UnsupportedOperationException.class,
                 () -> config.providers().add(config.providers().getFirst()));
         assertFalse(config.providers().getFirst().toString().contains(SECRET));
+    }
+
+    @Test
+    void treatsExplicitBlankBaseUrlsAsSdkDefaultsForOfficialProtocols() throws IOException {
+        Path file = write("""
+                providers:
+                  - name: Claude
+                    protocol: anthropic
+                    base_url:
+                    api_key: anthropic-placeholder
+                    model: claude-test
+                  - name: OpenAI
+                    protocol: openai
+                    base_url: "  "
+                    api_key: openai-placeholder
+                    model: gpt-test
+                """);
+
+        AppConfig config = ConfigLoader.load(file);
+
+        assertNull(config.providers().getFirst().baseUrl());
+        assertNull(config.providers().getLast().baseUrl());
+    }
+
+    @Test
+    void loadsPublishedExampleAsDeepSeekCompatibleProvider() {
+        AppConfig config = ConfigLoader.load(Path.of(".minicode", "config.yaml.example"));
+
+        assertEquals(1, config.providers().size());
+        ProviderConfig provider = config.providers().getFirst();
+        assertEquals("DeepSeek", provider.name());
+        assertEquals(ProviderProtocol.OPENAI_COMPAT, provider.protocol());
+        assertEquals("https://api.deepseek.com", provider.baseUrl().toString());
+        assertEquals("deepseek-v4-flash", provider.model());
+        assertFalse(provider.thinking());
+        assertTrue(provider.apiKey().startsWith("replace-with-"));
     }
 
     @Test
@@ -79,6 +115,14 @@ class ConfigLoaderTest {
                 validProvider().replace("    model: test-model\n", "    model: test-model\n    base_url: relative/path\n"));
         assertMessage("openai-compat 协议下不能为空",
                 validProvider().replace("protocol: anthropic", "protocol: openai-compat"));
+        assertMessage("openai-compat 协议下不能为空", """
+                providers:
+                  - name: Compatible
+                    protocol: openai-compat
+                    base_url:
+                    api_key: placeholder
+                    model: test-model
+                """);
     }
 
     @Test

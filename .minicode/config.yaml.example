@@ -1,19 +1,24 @@
 providers:
-  - name: Claude
-    protocol: anthropic
-    api_key: replace-with-anthropic-test-key
-    model: replace-with-supported-claude-model
-    thinking: true
+  # DeepSeek（OpenAI 兼容协议；默认启用）
+  - name: DeepSeek
+    protocol: openai-compat
+    base_url: https://api.deepseek.com
+    api_key: replace-with-new-deepseek-key
+    model: deepseek-v4-flash
+    thinking: false
 
+  # Anthropic（取消下列注释后启用；base_url 留空时使用官方默认地址）
+  # - name: Claude
+  #   protocol: anthropic
+  #   base_url:
+  #   api_key: replace-with-anthropic-key
+  #   model: replace-with-supported-claude-model
+  #   thinking: true
+
+  # OpenAI（取消下列注释后启用；base_url 留空时使用官方默认地址）
   # - name: OpenAI
   #   protocol: openai
-  #   api_key: replace-with-openai-test-key
+  #   base_url:
+  #   api_key: replace-with-openai-key
   #   model: replace-with-supported-openai-model
-  #   thinking: false
-
-  # - name: Compatible endpoint
-  #   protocol: openai-compat
-  #   base_url: https://example.invalid/v1
-  #   api_key: replace-with-compatible-test-key
-  #   model: replace-with-compatible-model
   #   thinking: false
