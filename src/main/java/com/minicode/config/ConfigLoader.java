@@ -1,146 +1,187 @@
-package com.minicode.config;
+// 来源：公众号@小林coding
+// 后端八股网站：xiaolincoding.com
+// Agent网站：xiaolinnote.com
+// 简历模版：jianli.xiaolinnote.com
+
+package com.mewcode.config;
 
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
-import org.yaml.snakeyaml.constructor.SafeConstructor;
-import org.yaml.snakeyaml.error.YAMLException;
+import org.yaml.snakeyaml.constructor.Constructor;
+import org.yaml.snakeyaml.introspector.Property;
+import org.yaml.snakeyaml.introspector.PropertyUtils;
 
 import java.io.IOException;
-import java.io.Reader;
-import java.net.URI;
-import java.net.URISyntaxException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-public final class ConfigLoader {
-    private static final Set<String> PROVIDER_FIELDS = Set.of(
-            "name", "protocol", "base_url", "api_key", "model", "thinking");
+public class ConfigLoader {
 
-    private ConfigLoader() {}
+    private static final Set<String> VALID_PROTOCOLS = Set.of("anthropic", "openai", "openai-compat");
 
-    public static AppConfig load(Path path) {
-        if (path == null || !Files.isRegularFile(path)) {
-            throw new ConfigException("配置文件不存在: " + displayPath(path));
+    public static AppConfig load(String path) throws ConfigException {
+        if (path != null && !path.isEmpty()) {
+            var cfg = loadSingleFile(Path.of(path));
+            validate(cfg);
+            return cfg;
         }
 
-        LoaderOptions options = new LoaderOptions();
-        options.setAllowDuplicateKeys(false);
-        options.setMaxAliasesForCollections(20);
-        options.setCodePointLimit(1_000_000);
-        Yaml yaml = new Yaml(new SafeConstructor(options));
+        var cwd = Path.of(System.getProperty("user.dir"));
+        var home = Path.of(System.getProperty("user.home"));
+        var candidates = List.of(
+                home.resolve(".mewcode").resolve("config.yaml"),
+                cwd.resolve(".mewcode").resolve("config.yaml"),
+                cwd.resolve(".mewcode").resolve("config.local.yaml")
+        );
 
-        try (Reader reader = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            Object document = yaml.load(reader);
-            return bind(document);
-        } catch (ConfigException exception) {
-            throw exception;
-        } catch (YAMLException exception) {
-            throw new ConfigException("YAML 格式错误: " + safeYamlMessage(exception), exception);
-        } catch (IOException exception) {
-            throw new ConfigException("无法读取配置文件: " + displayPath(path), exception);
-        }
-    }
-
-    private static AppConfig bind(Object document) {
-        if (!(document instanceof Map<?, ?> root)) {
-            throw new ConfigException("配置根节点必须是映射");
-        }
-        Object rawProviders = root.get("providers");
-        if (!(rawProviders instanceof List<?> providerList) || providerList.isEmpty()) {
-            throw new ConfigException("providers 必须是非空列表");
-        }
-
-        List<ProviderConfig> providers = new ArrayList<>();
-        for (int index = 0; index < providerList.size(); index++) {
-            Object item = providerList.get(index);
-            if (!(item instanceof Map<?, ?> map)) {
-                throw new ConfigException("providers[" + index + "] 必须是映射");
-            }
-            providers.add(bindProvider(map, index));
-        }
-        return new AppConfig(providers);
-    }
-
-    private static ProviderConfig bindProvider(Map<?, ?> map, int index) {
-        String prefix = "providers[" + index + "]";
-        for (Object rawKey : map.keySet()) {
-            String key = String.valueOf(rawKey);
-            if (!PROVIDER_FIELDS.contains(key)) {
-                throw new ConfigException(prefix + " 包含未知字段: " + key);
+        AppConfig merged = null;
+        for (var p : candidates) {
+            if (!Files.exists(p)) continue;
+            var layer = loadSingleFile(p);
+            if (merged == null) {
+                merged = layer;
+            } else {
+                mergeConfig(merged, layer);
             }
         }
 
-        String name = requiredText(map, "name", prefix);
-        String protocolText = requiredText(map, "protocol", prefix);
-        String apiKey = requiredText(map, "api_key", prefix);
-        String model = requiredText(map, "model", prefix);
-        ProviderProtocol protocol;
+        if (merged == null) {
+            throw new ConfigException(
+                    "No config file found. Expected .mewcode/config.yaml in project or ~/.mewcode/config.yaml");
+        }
+
+        validate(merged);
+        return merged;
+    }
+
+    private static AppConfig loadSingleFile(Path configPath) throws ConfigException {
+        if (!Files.exists(configPath)) {
+            throw new ConfigException("Config file not found: " + configPath);
+        }
+        String content;
         try {
-            protocol = ProviderProtocol.fromConfig(protocolText);
-        } catch (IllegalArgumentException exception) {
-            throw new ConfigException(prefix + ".protocol " + exception.getMessage());
+            content = Files.readString(configPath);
+        } catch (IOException e) {
+            throw new ConfigException("Failed to read config " + configPath + ": " + e.getMessage());
         }
-
-        URI baseUrl = optionalUri(map.get("base_url"), prefix + ".base_url");
-        boolean thinking = optionalBoolean(map.get("thinking"), prefix + ".thinking");
-        if (protocol == ProviderProtocol.OPENAI_COMPAT && baseUrl == null) {
-            throw new ConfigException(prefix + ".base_url 在 openai-compat 协议下不能为空");
-        }
-        return new ProviderConfig(name, protocol, baseUrl, apiKey, model, thinking);
-    }
-
-    private static String requiredText(Map<?, ?> map, String key, String prefix) {
-        Object value = map.get(key);
-        if (!(value instanceof String text) || text.isBlank()) {
-            throw new ConfigException(prefix + "." + key + " 不能为空");
-        }
-        return text.trim();
-    }
-
-    private static URI optionalUri(Object value, String path) {
-        if (value == null || (value instanceof String text && text.isBlank())) {
-            return null;
-        }
-        if (!(value instanceof String text)) {
-            throw new ConfigException(path + " 必须是字符串");
-        }
+        var loaderOptions = new LoaderOptions();
+        var constructor = new Constructor(AppConfig.class, loaderOptions);
+        constructor.setPropertyUtils(new SnakeCasePropertyUtils());
+        var yaml = new Yaml(constructor);
+        AppConfig cfg;
         try {
-            URI uri = new URI(text.trim());
-            String scheme = uri.getScheme();
-            if (!uri.isAbsolute() || uri.getHost() == null
-                    || !("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))) {
-                throw new ConfigException(path + " 必须是绝对 HTTP(S) 地址");
+            cfg = yaml.load(content);
+        } catch (Exception e) {
+            throw new ConfigException("Failed to parse config " + configPath + ": " + e.getMessage());
+        }
+        if (cfg == null) cfg = new AppConfig();
+        return cfg;
+    }
+
+    private static void mergeConfig(AppConfig base, AppConfig override) {
+        if (override.getProviders() != null && !override.getProviders().isEmpty()) {
+            base.setProviders(override.getProviders());
+        }
+        if (override.getPermissionMode() != null && !override.getPermissionMode().isBlank()) {
+            base.setPermissionMode(override.getPermissionMode());
+        }
+        if (override.getMcpServers() != null && !override.getMcpServers().isEmpty()) {
+            var servers = base.getMcpServers() != null
+                    ? new ArrayList<>(base.getMcpServers()) : new ArrayList<McpServerConfig>();
+            var byName = new java.util.LinkedHashMap<String, Integer>();
+            for (int i = 0; i < servers.size(); i++) {
+                byName.put(servers.get(i).getName(), i);
             }
-            return uri;
-        } catch (URISyntaxException exception) {
-            throw new ConfigException(path + " 不是合法 URI");
+            for (var s : override.getMcpServers()) {
+                var idx = byName.get(s.getName());
+                if (idx != null) {
+                    servers.set(idx, s);
+                } else {
+                    servers.add(s);
+                    byName.put(s.getName(), servers.size() - 1);
+                }
+            }
+            base.setMcpServers(servers);
+        }
+        if (override.getHooks() != null) {
+            var hooks = base.getHooks() != null
+                    ? new ArrayList<>(base.getHooks()) : new ArrayList<HookConfig>();
+            hooks.addAll(override.getHooks());
+            base.setHooks(hooks);
+        }
+        // 沙箱配置：override 层级可以覆盖
+        if (override.getSandbox() != null) {
+            if (base.getSandbox() == null) {
+                base.setSandbox(override.getSandbox());
+            } else {
+                if (override.getSandbox().isEnabled()) base.getSandbox().setEnabled(true);
+                if (override.getSandbox().isNetworkEnabled()) base.getSandbox().setNetworkEnabled(true);
+            }
+        }
+        if (override.isEnableCoordinatorMode()) {
+            base.setEnableCoordinatorMode(true);
         }
     }
 
-    private static boolean optionalBoolean(Object value, String path) {
-        if (value == null) {
-            return false;
+    private static void validate(AppConfig cfg) throws ConfigException {
+        for (int i = 0; i < cfg.getProviders().size(); i++) {
+            var p = cfg.getProviders().get(i);
+            var missing = new ArrayList<String>();
+
+            if (isBlank(p.getName())) missing.add("name");
+            if (isBlank(p.getProtocol())) missing.add("protocol");
+            if (isBlank(p.getBaseUrl())) missing.add("base_url");
+            if (isBlank(p.getModel())) missing.add("model");
+
+            if (!missing.isEmpty()) {
+                throw new ConfigException(
+                        "Provider #%d: missing fields: %s".formatted(i + 1, String.join(", ", missing))
+                );
+            }
+
+            if (!VALID_PROTOCOLS.contains(p.getProtocol())) {
+                throw new ConfigException(
+                        "Provider #%d: invalid protocol '%s', must be one of: anthropic, openai, openai-compat"
+                                .formatted(i + 1, p.getProtocol())
+                );
+            }
         }
-        if (!(value instanceof Boolean bool)) {
-            throw new ConfigException(path + " 必须是布尔值");
-        }
-        return bool;
     }
 
-    private static String displayPath(Path path) {
-        return path == null ? "<null>" : path.toAbsolutePath().normalize().toString();
+    private static boolean isBlank(String s) {
+        return s == null || s.isBlank();
     }
 
-    private static String safeYamlMessage(YAMLException exception) {
-        String message = exception.getMessage();
-        if (message == null || message.isBlank()) {
-            return "无法解析配置";
+    private static class SnakeCasePropertyUtils extends PropertyUtils {
+
+        @Override
+        public Property getProperty(Class<?> type, String name) {
+            String camel = snakeToCamel(name);
+            return super.getProperty(type, camel);
         }
-        return message.lines().findFirst().orElse("无法解析配置");
+
+        private static String snakeToCamel(String snake) {
+            if (!snake.contains("_")) return snake;
+            var sb = new StringBuilder();
+            boolean upper = false;
+            for (char c : snake.toCharArray()) {
+                if (c == '_') {
+                    upper = true;
+                } else {
+                    sb.append(upper ? Character.toUpperCase(c) : c);
+                    upper = false;
+                }
+            }
+            return sb.toString();
+        }
+    }
+
+    public static class ConfigException extends Exception {
+        public ConfigException(String message) {
+            super(message);
+        }
     }
 }

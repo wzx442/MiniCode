@@ -1,62 +1,48 @@
-package com.minicode.tui.tea;
+// 来源：公众号@小林coding
+// 后端八股网站：xiaolincoding.com
+// Agent网站：xiaolinnote.com
+// 简历模版：jianli.xiaolinnote.com
+
+package com.mewcode.tui.tea;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
-import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
-public sealed interface Command {
-    record None() implements Command {}
+// 异步命令：Program 在后台执行，执行结果以 Message 形式回送给 update()
+public sealed interface Command
+        permits Command.Simple, Command.Tick, Command.CheckWindowSize, Command.Batch, Command.PrintLine {
 
-    record Batch(List<Command> commands) implements Command {
-        public Batch {
-            commands = List.copyOf(commands);
-        }
+    // 包装一个 Supplier<Message> 为 Command（如 QuitMessage::new）
+    static Command of(Supplier<Message> fn) {
+        return new Simple(fn);
     }
 
-    record Tick(Duration delay, Supplier<TuiMessage> message) implements Command {
-        public Tick {
-            Objects.requireNonNull(delay, "delay");
-            Objects.requireNonNull(message, "message");
-            if (delay.isNegative()) {
-                throw new IllegalArgumentException("delay 不能为负数");
-            }
-        }
+    // 延时后生产一个 Message（用于 spinner、轮询等定时场景）
+    static Command tick(Duration delay, Function<Instant, Message> fn) {
+        return new Tick(delay, fn);
     }
 
-    record RunAsync(Consumer<Consumer<TuiMessage>> task) implements Command {
-        public RunAsync {
-            Objects.requireNonNull(task, "task");
-        }
+    // 查询终端窗口大小，产生 WindowSizeMessage
+    static Command checkWindowSize() {
+        return new CheckWindowSize();
     }
 
-    record PrintLine(String text) implements Command {
-        public PrintLine {
-            Objects.requireNonNull(text, "text");
-        }
+    // 合并多个 Command 并发执行
+    static Command batch(Command... cmds) {
+        return new Batch(List.of(cmds));
     }
 
-    record Quit() implements Command {}
-
-    static Command none() { return new None(); }
-
-    static Command batch(Command... commands) {
-        List<Command> values = List.of(commands).stream()
-                .filter(command -> !(command instanceof None))
-                .toList();
-        return values.isEmpty() ? none() : values.size() == 1 ? values.getFirst() : new Batch(values);
+    // 在 TUI 渲染之外打印一行文本
+    static Command println(String text) {
+        return new PrintLine(text);
     }
 
-    static Command tick(Duration delay, Supplier<TuiMessage> message) {
-        return new Tick(delay, message);
-    }
-
-    static Command runAsync(Consumer<Consumer<TuiMessage>> task) {
-        return new RunAsync(task);
-    }
-
-    static Command printLine(String text) { return new PrintLine(text); }
-
-    static Command quit() { return new Quit(); }
+    record Simple(Supplier<Message> fn) implements Command {}
+    record Tick(Duration delay, Function<Instant, Message> fn) implements Command {}
+    record CheckWindowSize() implements Command {}
+    record Batch(List<Command> commands) implements Command {}
+    record PrintLine(String text) implements Command {}
 }

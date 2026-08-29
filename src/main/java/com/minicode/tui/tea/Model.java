@@ -1,10 +1,15 @@
-package com.minicode.tui.tea;
+// 来源：公众号@小林coding
+// 后端八股网站：xiaolincoding.com
+// Agent网站：xiaolinnote.com
+// 简历模版：jianli.xiaolinnote.com
 
-public interface Model extends AutoCloseable {
+package com.mewcode.tui.tea;
+
+// Bubble Tea 风格的 TUI 模型接口：init 初始化、update 处理消息、view 渲染界面
+public interface Model {
     Command init();
-    UpdateResult update(TuiMessage message);
+    UpdateResult<? extends Model> update(Message msg);
     String view();
-
-    @Override
-    default void close() {}
+    // 退出时输出干净的对话历史（无 TUI chrome），用于终端 scrollback
+    default String dumpHistory() { return ""; }
 }

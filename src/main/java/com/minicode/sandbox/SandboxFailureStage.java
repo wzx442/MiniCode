@@ -1,0 +1,18 @@
+package com.mewcode.sandbox;
+
+/** Stable failure stages exposed to callers and logs. */
+public enum SandboxFailureStage {
+    UNSUPPORTED_PLATFORM,
+    UNSUPPORTED_WINDOWS_VERSION,
+    UNSUPPORTED_FILESYSTEM,
+    BASH_NOT_FOUND,
+    NATIVE_API_UNAVAILABLE,
+    PATH_POLICY_INVALID,
+    PROFILE_CREATE_FAILED,
+    ACL_GRANT_FAILED,
+    PROCESS_CREATE_FAILED,
+    JOB_CONFIGURATION_FAILED,
+    JOB_ASSIGN_FAILED,
+    OUTPUT_PIPE_FAILED,
+    CLEANUP_FAILED
+}
